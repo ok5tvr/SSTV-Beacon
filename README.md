@@ -25,7 +25,7 @@ ESP32-S3 N16R8 + OV5640 Drátek.cz 1786001451 – pinout je návrh podle dříve
 | DIO0, DIO1, DIO3–5 | nezapojeny |
 
 GPIO48 může být připojen také ke vstupu RGB LED na desce; není použit jako LED firmwarem. GPIO2 může mít LED. OLED SSD1306 128×64 I2C 0x3C (volitelné): SDA GPIO1, SCL GPIO2, GND, 3.3V. Kamera SCCB na I2C1 dle výchozí konfigurace esp32-camera; OLED na I2C0. Ověřit při prvním spuštění.
-DS18B20: DATA GPIO40, odpor 4,7 kΩ na 3,3 V; VDD 3,3 V; GND. GPIO40 je původní SD D0, proto **nevkládat SD kartu** a ověřit, že SD slot či jeho obvody nebrání 1-Wire. Volitelné tlačítko BOOT GPIO0: krátký stisk za běhu pořídí snímek (nevysílá); nedržet během resetu.
+DS18B20: DATA GPIO40, odpor 4,7 kΩ na 3,3 V; VDD 3,3 V; GND. GPIO40 je původní SD D0, proto **nevkládat SD kartu** a ověřit, že SD slot či jeho obvody nebrání 1-Wire. Volitelné tlačítko BOOT GPIO0: krátký stisk za běhu pořídí snímek (nevysílá), dlouhý stisk (1,5 s) zobrazí údaje Wi-Fi na OLED. Nedržet během resetu.
 OV5640: XCLK15 PCLK13 VSYNC6 HREF7 SCCB4/5, D0–D7 = 11,9,8,10,12,18,17,16. Interní kamera se nepřepojuje. PWDN/RESET předpoklad -1. Veškeré obrazy v PSRAM; žádný souborový systém ani microSD.
 
 ## Sestavení (PlatformIO)
@@ -46,6 +46,10 @@ Z bezpečnostních důvodů TX vyžaduje ruční uložení frekvence ve webu a r
 ## Web
 Při prvním spuštění se generuje heslo a uloží do NVS. Sériový monitor vypíše AP `OK0BPL-xxxx`, IP a heslo. Připojit se k AP a otevřít http://192.168.4.1/ – uživatel admin, stejné heslo jako AP. Basic Auth + náhodný CSRF token. Lokální síť/AP pouze: žádné vystavení veřejnému internetu, HTTP není šifrované. Nastavení frekvence, RSSI prahu a intervalu uloženo v NVS. Volitelná Wi-Fi STA a NTP, aplikace nastavení po restartu. Náhled BMP 320×240, poslední DTMF, počet validních příkazů, RSSI, ztracené vzorky, teplota, stav.
 Při časově kritickém TX firmware neobsluhuje HTTP; web se automaticky připojí po vysílání. Bez NTP se zobrazí UTC --:--; bez čidla N/A. Po resetu se ztrácí snímek, počítadla a stav povolení TX.
+
+## OLED (volitelný)
+SSD1306 128×64 na adrese 0x3C je automaticky detekován. Bez displeje ostatní funkce fungují.
+Po startu se na 30 s zobrazí SSID vlastního AP, jeho IP, uživatel admin, generované heslo (stejné pro AP i web) a IP v místní síti, pokud je ESP32 připojeno k routeru. Běžná obrazovka zobrazuje stav RX, frekvenci, RSSI, poslední DTMF, teplotu a obě IP adresy. Heslo se znovu zobrazí při podržení BOOT 1,5 s; krátký stisk pořizuje snímek. Heslo routeru se nezobrazuje. Aktualizace OLED se odkládají během obsazeného kanálu a TX, aby nenarušovaly FEI a SSTV; proto se změna obrazovky může opozdit. Po každé změně se odesílá jen nový obsah.
 
 ## Oživení FEI a TX
 - Začít s RX-only firmwarem, ověřit sériový výpis kamery (OV5640 PID 0x5640), obrázek, správné barvy a teplotu.

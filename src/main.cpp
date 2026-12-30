@@ -35,6 +35,10 @@ uint16_t* pixels=nullptr; uint8_t* bmp=nullptr;
 uint32_t rev=0, freq=434500, cooldown=180, lastBusy=0, lastTx=0, requests=0, queuedAt=0;
 int threshold=-95; float temperature=NAN;
 String pass, csrf, message="Inicializace", lastKey="-";
+String apName, lastOledFrame;
+bool apOK=false, oledCredentials=false;
+uint32_t oledCredentialsAt=0;
+constexpr uint32_t OLED_CREDENTIALS_MS=30000, BUTTON_HOLD_MS=1500;
 enum class Mode:uint8_t{Idle,Rx,Tx,Fault};
 enum class Job:uint8_t{None,Capture,Send,Test};
 std::atomic<Mode> mode{Mode::Idle};
@@ -170,6 +174,48 @@ void serviceJob(){
   if(!startTx()){job=Job::None;prepared=false;note("TX failed or disabled");}
 }
 String stateName(){switch(mode.load()){case Mode::Rx:return job==Job::None?"RX FEI":"Čekám na volný kanál";case Mode::Tx:return "TX Robot 36";case Mode::Fault:return "Chyba rádia";default:return "Idle";}}
+// Keep passwords on the physical display only, never add them to the status API.
+// Default font: 21 columns x 8 rows at 128x64, ASCII only.
+void showOledCredentials(){
+  if(!oledOK)return;
+  oledCredentials=true;
+  oledCredentialsAt=millis();
+}
+void renderOled(){
+  if(!oledOK)return;
+  if(oledCredentials&&uint32_t(millis()-oledCredentialsAt)>=OLED_CREDENTIALS_MS)oledCredentials=false;
+  String apIp=apOK?WiFi.softAPIP().toString():String("unavailable");
+  String lanIp=WiFi.status()==WL_CONNECTED?WiFi.localIP().toString():String("--");
+  String frame;
+  if(oledCredentials){
+    frame=String("OK0BPL WiFi\n")+apName+"\nAP "+apIp+"\nUSER admin\nPASS\n"+pass+"\nLAN "+lanIp+"\nHold BOOT: WiFi";
+  }else{
+    const char* state=mode.load()==Mode::Fault?"RADIO ERROR":mode.load()==Mode::Rx?(job==Job::None?"RX FEI":"RX WAIT"):"IDLE";
+    frame=String("OK0BPL RADYNE\n")+state+"\n"+String(freq)+" kHz\nRSSI "+String(rssi2.load()/2.0,1)+" dBm\nDTMF "+lastKey+" T "+tempText()+"\nAP "+apIp+"\nLAN "+lanIp+"\nHold BOOT: WiFi";
+  }
+  if(frame==lastOledFrame)return;
+  oled.clearDisplay();oled.setTextSize(1);oled.setTextColor(SSD1306_WHITE);
+  oled.setTextWrap(false);oled.setCursor(0,0);oled.print(frame);
+  oled.display();lastOledFrame=frame;
+}
+void serviceButton(){
+  static bool raw=false,stable=false,held=false;
+  static uint32_t changedAt=0,pressedAt=0;
+  bool pressed=digitalRead(pins::BUTTON)==LOW;
+  uint32_t now=millis();
+  if(pressed!=raw){raw=pressed;changedAt=now;}
+  if(raw!=stable&&uint32_t(now-changedAt)>=30){
+    stable=raw;
+    if(stable){pressedAt=now;held=false;}
+    else if(!held){
+      if(uint32_t(now-pressedAt)>=BUTTON_HOLD_MS)showOledCredentials();
+      else enqueue(Job::Capture);
+    }
+  }
+  if(stable&&raw&&!held&&uint32_t(now-pressedAt)>=BUTTON_HOLD_MS){
+    held=true;showOledCredentials();
+  }
+}
 String esc(String s){s.replace("\\","\\\\");s.replace("\"","\\\"");s.replace("\n"," ");s.replace("\r"," ");return s;}
 bool auth(bool post=false){if(!server.authenticate("admin",pass.c_str())){server.requestAuthentication();return false;}if(post&&server.arg("csrf")!=csrf){server.send(403,"text/plain","Invalid token");return false;}return true;}
 void reply(int c,const String& s){server.send(c,"text/plain; charset=utf-8",s);}
@@ -187,14 +233,19 @@ void setup(){
   Serial.begin(115200);delay(200);pinMode(pins::BUTTON,INPUT_PULLUP);pinMode(pins::RF_NSS,OUTPUT);digitalWrite(pins::RF_NSS,HIGH);pinMode(pins::RF_DIO2,INPUT);
   prefs.begin("ok0bpl",false);pass=prefs.getString("admin","");if(pass.length()<8){pass=randomHex();prefs.putString("admin",pass);}csrf=randomHex();
   frequencyConfigured=prefs.isKey("freq");freq=prefs.getUInt("freq",434500);if(freq<430000||freq>440000){freq=434500;frequencyConfigured=false;}threshold=prefs.getInt("rssi",-95);if(threshold< -125||threshold> -40)threshold=-95;cooldown=prefs.getUInt("cooldown",180);if(cooldown<60||cooldown>3600)cooldown=180;
-  String ap="OK0BPL-"+String((uint32_t)ESP.getEfuseMac()&0xffff,HEX);
-  WiFi.mode(WIFI_AP_STA);WiFi.softAP(ap.c_str(),pass.c_str());String ssid=prefs.getString("ssid","");if(ssid.length())WiFi.begin(ssid.c_str(),prefs.getString("wifi","").c_str());configTime(0,0,"pool.ntp.org","time.nist.gov");
-  Serial.printf("AP: %s / admin password: %s / %s\n",ap.c_str(),pass.c_str(),WiFi.softAPIP().toString().c_str());
+  apName="OK0BPL-"+String((uint32_t)ESP.getEfuseMac()&0xffff,HEX);
+  WiFi.mode(WIFI_AP_STA);apOK=WiFi.softAP(apName.c_str(),pass.c_str());String ssid=prefs.getString("ssid","");if(ssid.length())WiFi.begin(ssid.c_str(),prefs.getString("wifi","").c_str());configTime(0,0,"pool.ntp.org","time.nist.gov");
+  Serial.printf("AP: %s / admin password: %s / %s\n",apName.c_str(),pass.c_str(),WiFi.softAPIP().toString().c_str());
   thermometer.begin();thermometer.setResolution(11);pixels=(uint16_t*)heap_caps_malloc(PIXELS*2,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);bmp=(uint8_t*)heap_caps_malloc(BMP_LEN,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
   if(pixels&&bmp)cameraOK=initCamera();else note("No PSRAM");
   // ESP32-camera uses I2C1 by default; optional OLED is on I2C0.
-  Wire.begin(pins::OLED_SDA,pins::OLED_SCL,100000);
-  oledOK=oled.begin(SSD1306_SWITCHCAPVCC,0x3c,false,false);
+  if(Wire.begin(pins::OLED_SDA,pins::OLED_SCL,100000)){
+    Wire.beginTransmission(0x3c);
+    oledOK=Wire.endTransmission()==0&&oled.begin(SSD1306_SWITCHCAPVCC,0x3c,false,false);
+  }
+  // OLED is optional. Draw boot credentials before starting the FEI timer.
+  if(oledOK){showOledCredentials();renderOled();}
+  else Serial.println("Optional OLED not detected at 0x3C");
   SPI.begin(pins::RF_SCK,pins::RF_MISO,pins::RF_MOSI,pins::RF_NSS);
   gate=xSemaphoreCreateMutex();esp_timer_create_args_t args={};args.callback=&tick;args.dispatch_method=ESP_TIMER_TASK;args.name="rf";
   if(gate&&esp_timer_create(&args,&timer)==ESP_OK){if(startRx())note("RX FEI ready");}else{mode.store(Mode::Fault);note("Timer init failed");}
@@ -203,8 +254,10 @@ void setup(){
 void loop(){
   // No HTTP writes during time-critical TX; web page resumes polling afterwards.
   if(mode.load()!=Mode::Tx){if(mode.load()==Mode::Rx)consume();server.handleClient();
-    static bool old=true;bool b=digitalRead(pins::BUTTON);if(old&&!b)enqueue(Job::Capture);old=b;
-    static uint32_t refresh=0;if(oledOK&&rssi2.load()<=threshold*2&&millis()-refresh>1000){refresh=millis();oled.clearDisplay();oled.setTextSize(1);oled.setTextColor(SSD1306_WHITE);oled.setCursor(0,0);oled.println("OK0BPL RADYNE");oled.println(stateName());oled.println(String(freq)+" kHz");oled.println("RSSI "+String(rssi2.load()/2.0,1));oled.println("DTMF "+lastKey+" T "+tempText());oled.display();}
+    serviceButton();
+    static uint32_t refresh=0;
+    // Do not write to I2C while a carrier is present or during SSTV TX.
+    if(oledOK&&rssi2.load()<=threshold*2&&uint32_t(millis()-refresh)>=1000){refresh=millis();renderOled();}
   }
   if(gate&&timer)serviceJob();delay(1);
 }
