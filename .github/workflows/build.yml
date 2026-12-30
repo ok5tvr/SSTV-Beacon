@@ -1,0 +1,24 @@
+name: Firmware builds
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O2 -Iinclude tests/test.cpp -o /tmp/beacon-tests && /tmp/beacon-tests
+  esp32:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        env: [rx_test, bench_tx]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install platformio
+      - run: pio run -e ${{ matrix.env }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.env }}
+          path: .pio/build/${{ matrix.env }}/firmware.bin
