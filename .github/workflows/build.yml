@@ -9,6 +9,7 @@ jobs:
   esp32:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         env: [rx_test, bench_tx]
     steps:

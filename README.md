@@ -1,5 +1,5 @@
 # OK0BPL SSTV Beacon – Radyně
-**v0.1.0 / experimentální firmware OK5TVR** pro ESP32-S3 N16R8 + OV5640 a jediný Ai-Thinker Ra-02 (SX1278). Robot 36 (320 × 240), DTMF přes FEI, webová správa, bez microSD. Projekt navazuje na vlastní SSTV terminál [OK5TVR](https://github.com/ok5tvr/esp32-lora-aprs-terminal).
+**v0.2.0 / experimentální firmware OK5TVR** pro ESP32-S3 N16R8 + OV5640 a jediný Ai-Thinker Ra-02 (SX1278). Robot 36 (320 × 240), DTMF přes FEI, webová správa, bez microSD. Projekt navazuje na vlastní SSTV terminál [OK5TVR](https://github.com/ok5tvr/esp32-lora-aprs-terminal).
 
 ## Princip
 1. Ra-02 je v přímém FSK RX režimu, nikoli LoRa. FEI 0x1D/0x1E se čte jako podepsaná 16bit hodnota tempem 6 250 Hz.
@@ -46,6 +46,13 @@ Z bezpečnostních důvodů TX vyžaduje ruční uložení frekvence ve webu a r
 ## Web
 Při prvním spuštění se generuje heslo a uloží do NVS. Sériový monitor vypíše AP `OK0BPL-xxxx`, IP a heslo. Připojit se k AP a otevřít http://192.168.4.1/ – uživatel admin, stejné heslo jako AP. Basic Auth + náhodný CSRF token. Lokální síť/AP pouze: žádné vystavení veřejnému internetu, HTTP není šifrované. Nastavení frekvence, RSSI prahu a intervalu uloženo v NVS. Volitelná Wi-Fi STA a NTP, aplikace nastavení po restartu. Náhled BMP 320×240, poslední DTMF, počet validních příkazů, RSSI, ztracené vzorky, teplota, stav.
 Při časově kritickém TX firmware neobsluhuje HTTP; web se automaticky připojí po vysílání. Bez NTP se zobrazí UTC --:--; bez čidla N/A. Po resetu se ztrácí snímek, počítadla a stav povolení TX.
+
+## Kamera a nastavení (v0.2)
+V části Kamera web obsahuje přepínač RGB565/JPEG, XCLK 10/20 MHz, JPEG kvalitu 10–40 (nižší číslo = vyšší kvalita), jas/kontrast/saturaci -2 až +2, předvolby vyvážení bílé (včetně automatické), automatickou nebo ruční expozici a zisk, zrcadlení/převrácení, otočení 0/90/180/270° a volitelnou korekci prohozených R/B kanálů. Otočení o 90°/270° zachová poměr stran a vloží snímek 180×240 do středu 320×240. Konfigurace se validuje, uloží jako verzovaný záznam v NVS a aplikuje okamžitě reinicializací kamery. Při chybě nastavení firmware zkusí obnovit předchozí konfiguraci. Zakázat TX a počkat na volný kanál; během reinicializace je RX krátkodobě pozastaven. Pokud rádio není detekováno, ruční test kamery je stále dostupný bez RF TX.
+
+V obou režimech vzniká totožný druh RGB565 bufferu pro Robot36 a náhled BMP. JPEG se kontroluje na rozlišení 320×240 a dekóduje přes fmt2rgb888 do PSRAM (dalších 225 KiB); převádí se BGR bajty na RGB565. Pořízení snímku kontroluje formát a velikost. Diagnostika uvádí PID senzoru, jeho stav, počet úspěšných a chybných snímků, poslední velikost a dobu snímání/dekódování, volnou PSRAM a stav AF. Po chybě zůstane poslední platný webový snímek.
+
+Autofocus je experimentální, výchozí stav vypnuto. Používá [ESP32-OV5640-AF 0.1.1](https://github.com/0015/ESP32-OV5640-AF) (MIT), pouze pokud PID odpovídá OV5640. Úspěšné načtení AF firmware neprokazuje, že motor objektivu je napájen a skutečně ostří. Není zapotřebí měnit zapojení bez ověření konkrétního modulu. Při potížích vypnout AF. Nastavení „Výchozí hodnoty“ ve webu vyplní formulář; změny se použijí až po potvrzení.
 
 ## OLED (volitelný)
 SSD1306 128×64 na adrese 0x3C je automaticky detekován. Bez displeje ostatní funkce fungují.
